@@ -6,14 +6,14 @@ var CASA={"williamcdc.santos@gmail.com":"Will","beatrizs143@gmail.com":"Bea"};
 var TIPOS={compromisso:"Compromisso",tarefa:"Tarefa",lista:"Lista",aviso:"Aviso"};
 function boot(){if(!getApps().length){setTimeout(boot,100);return}start(getApp())}
 function start(app){
- var auth=getAuth(app),db=getFirestore(app),me=null,unsub=null,sent={};
+ var auth=getAuth(app),db=getFirestore(app),me=null,unsub=null,sent={},eds={};
  function topicDe(e){return getDoc(doc(db,"usuarios",e)).then(function(s){return s.exists()?s.data().topic:null})}
  function enviar(t,title,msg){return fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic:t,title:title,message:msg,click:location.origin+location.pathname})})}
- function avisar(d){
+ function avisar(d,verbo){
   topicDe(d.para).then(function(t){
    if(!t)return;
    var q="";if(d.data){var p=d.data.split("-");q=p[2]+"/"+p[1]+(d.hora?" às "+d.hora:"")}
-   return enviar(t,CASA[d.de]+" enviou: "+TIPOS[d.tipo],d.titulo+(q?"\n"+q:""));
+   return enviar(t,CASA[d.de]+" "+verbo+": "+TIPOS[d.tipo],d.titulo+(q?"\n"+q:""));
   }).catch(function(){});
  }
  onAuthStateChanged(auth,function(u){
@@ -23,8 +23,14 @@ function start(app){
   if(!me)return;
   unsub=onSnapshot(collection(db,"itens"),function(snap){
    snap.docChanges().forEach(function(ch){
-    var d=ch.doc.data();
-    if(ch.type==="added"&&ch.doc.metadata.hasPendingWrites&&d.de===me&&!sent[ch.doc.id]){sent[ch.doc.id]=1;avisar(d)}
+    var d=ch.doc.data(),id=ch.doc.id,pend=ch.doc.metadata.hasPendingWrites;
+    if(ch.type==="added"){
+     if(pend&&d.de===me&&!sent[id]){sent[id]=1;eds[id]=d.editado||0;avisar(d,"enviou")}
+     else if(eds[id]===undefined)eds[id]=d.editado||0;
+    }else if(ch.type==="modified"){
+     if(pend&&d.de===me&&d.editado&&d.editado!==eds[id]){eds[id]=d.editado;avisar(d,"editou")}
+     else if(!pend&&eds[id]===undefined)eds[id]=d.editado||0;
+    }
    });
   },function(){});
  });
