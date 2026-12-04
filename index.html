@@ -121,7 +121,10 @@ function card(x){
  (x.itens||[]).forEach(function(it,j){h+='<label class="chk'+(it.ok?" d":"")+'"><input type="checkbox" data-act="item" data-id="'+x.id+'" data-j="'+j+'"'+(it.ok?" checked":"")+'><span>'+esc(it.t)+'</span></label>'});
  h+='<div class="foot"><span class="muted">'+(S.tab==="rec"?"De "+esc(CASA[x.de]):"Para "+esc(CASA[x.para])+(x.feito?" · feito":" · pendente"))+'</span>';
  if(S.tab==="rec")h+='<button class="small" data-act="feito" data-id="'+x.id+'">'+(x.feito?"Desfazer":"Marcar como feito")+'</button>';
- if(x.de===S.user)h+='<button class="small" data-act="del" data-id="'+x.id+'">Excluir</button>';
+ if(x.de===S.user){
+  h+='<button class="small" data-act="editar" data-id="'+x.id+'">Editar</button>';
+  h+='<button class="small" data-act="del" data-id="'+x.id+'">Excluir</button>';
+ }
  return h+"</div></div>";
 }
 function login(){
@@ -135,14 +138,18 @@ function entrar(){
  signInWithEmailAndPassword(auth,em,pw).catch(function(){er.textContent="E-mail ou senha incorretos."});
 }
 function formView(){
- var F=S.form,ou=outro(S.user),t=F.tipo;
- var h='<div class="top"><h2>Novo para '+esc(CASA[ou])+'</h2><button class="small" data-act="cancela">Cancelar</button></div><div class="chips">';
- Object.keys(TIPOS).forEach(function(k){h+='<button data-act="tipo" data-v="'+k+'" class="'+(k===t?"on":"")+'">'+TIPOS[k]+'</button>'});
- h+='</div><label class="f" for="fi-titulo">'+PERG[t]+'</label><input type="text" id="fi-titulo" value="'+esc(F.titulo)+'" autocomplete="off">';
+ var F=S.form,ou=outro(S.user),t=F.tipo,ed=!!F.editId;
+ var h='<div class="top"><h2>'+(ed?"Editar "+TIPOS[t].toLowerCase():"Novo para "+esc(CASA[ou]))+'</h2><button class="small" data-act="cancela">Cancelar</button></div>';
+ if(!ed){
+  h+='<div class="chips">';
+  Object.keys(TIPOS).forEach(function(k){h+='<button data-act="tipo" data-v="'+k+'" class="'+(k===t?"on":"")+'">'+TIPOS[k]+'</button>'});
+  h+='</div>';
+ }
+ h+='<label class="f" for="fi-titulo">'+PERG[t]+'</label><input type="text" id="fi-titulo" value="'+esc(F.titulo)+'" autocomplete="off">';
  if(t==="lista")h+='<label class="f" for="fi-itens">Itens (um por linha)</label><textarea id="fi-itens">'+esc(F.itens)+'</textarea>';
  h+='<div class="two"><div><label class="f" for="fi-data">Data'+(t==="compromisso"||t==="aviso"?"":" (opcional)")+'</label><input type="date" id="fi-data" value="'+esc(F.data)+'"></div>';
  if(t==="compromisso"||t==="tarefa")h+='<div><label class="f" for="fi-hora">Hora (opcional)</label><input type="time" id="fi-hora" value="'+esc(F.hora)+'"></div>';
- h+='</div><label class="f" for="fi-nota">Observação (opcional)</label><textarea id="fi-nota">'+esc(F.nota)+'</textarea><p class="err" id="e"></p><button class="primary add" data-act="envia">Enviar para '+esc(CASA[ou])+'</button>';
+ h+='</div><label class="f" for="fi-nota">Observação (opcional)</label><textarea id="fi-nota">'+esc(F.nota)+'</textarea><p class="err" id="e"></p><button class="primary add" data-act="envia">'+(ed?"Salvar alterações":"Enviar para "+esc(CASA[ou]))+'</button>';
  app.innerHTML=h;
 }
 function lerForm(){["titulo","itens","data","hora","nota"].forEach(function(k){var el=document.getElementById("fi-"+k);if(el)S.form[k]=el.value.trim()})}
@@ -154,6 +161,11 @@ app.addEventListener("click",function(e){
  else if(a==="sair")signOut(auth);
  else if(a==="tab"){S.tab=b.dataset.v;render()}
  else if(a==="novo"){S.form={tipo:"compromisso",titulo:"",itens:"",data:"",hora:"",nota:""};render()}
+ else if(a==="editar"){
+  x=achar(id);if(!x)return;
+  S.form={editId:id,tipo:x.tipo,titulo:x.titulo||"",itens:(x.itens||[]).map(function(i){return i.t}).join("\n"),data:x.data||"",hora:x.hora||"",nota:x.nota||""};
+  render();
+ }
  else if(a==="cancela"){S.form=null;render()}
  else if(a==="tipo"){lerForm();S.form.tipo=b.dataset.v;render()}
  else if(a==="envia"){
@@ -163,9 +175,20 @@ app.addEventListener("click",function(e){
   var itens=F.tipo==="lista"?F.itens.split("\n").map(function(s){return s.trim()}).filter(Boolean).map(function(t){return{t:t,ok:false}}):[];
   if(F.tipo==="lista"&&!itens.length){er.textContent="Adicione pelo menos um item.";return}
   b.disabled=true;
-  addDoc(collection(db,"itens"),{tipo:F.tipo,titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,de:S.user,para:outro(S.user),feito:false,criado:serverTimestamp()})
-   .then(function(){S.form=null;S.tab="env";render()})
-   .catch(function(){b.disabled=false;er.textContent="Não foi possível enviar. Tente de novo."});
+  if(F.editId){
+   var orig=achar(F.editId),antigos={};
+   if(orig)(orig.itens||[]).forEach(function(i){antigos[i.t]=i.ok});
+   itens=itens.map(function(i){return{t:i.t,ok:!!antigos[i.t]}});
+   var upd={titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,editado:Date.now()};
+   if(F.tipo==="lista")upd.feito=itens.every(function(i){return i.ok});
+   updateDoc(doc(db,"itens",F.editId),upd)
+    .then(function(){S.form=null;render()})
+    .catch(function(){b.disabled=false;er.textContent="Não foi possível salvar. Tente de novo."});
+  }else{
+   addDoc(collection(db,"itens"),{tipo:F.tipo,titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,de:S.user,para:outro(S.user),feito:false,criado:serverTimestamp()})
+    .then(function(){S.form=null;S.tab="env";render()})
+    .catch(function(){b.disabled=false;er.textContent="Não foi possível enviar. Tente de novo."});
+  }
  }
  else if(a==="feito"){x=achar(id);if(x)updateDoc(doc(db,"itens",id),{feito:!x.feito})}
  else if(a==="del"){if(confirm("Excluir este item?"))deleteDoc(doc(db,"itens",id))}
@@ -182,4 +205,3 @@ app.addEventListener("change",function(e){
 </html>
 <script type="module" src="notif.js"></script>
 <script type="module" src="agenda.js"></script>
-
