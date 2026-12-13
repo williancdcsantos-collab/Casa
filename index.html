@@ -6,13 +6,13 @@
 <title>Casa</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<meta name="theme-color" content="#2b7a58">
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Casa">
 <style>
-:root{--bg:#f3f6f2;--surface:#fff;--ink:#16241d;--muted:#5f7468;--line:#d3ded6;--accent:#2b7a58;--accent-ink:#fff;--warn:#b5481f}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1a14;--surface:#18271f;--ink:#e8f2ec;--muted:#95ab9e;--line:#2b4034;--accent:#5fd0a0;--accent-ink:#07241a;--warn:#f0956b;color-scheme:dark}}
+:root{--bg:#000;--surface:#111;--ink:#f5f5f5;--muted:#a3a3a3;--line:#2a2a2a;--accent:#fff;--accent-ink:#000;--warn:#ff6b4a;color-scheme:dark}
+
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center}
 main{width:100%;max-width:480px;min-height:100vh;padding:calc(22px + env(safe-area-inset-top,0px)) 18px calc(40px + env(safe-area-inset-bottom,0px))}
@@ -48,6 +48,9 @@ textarea{min-height:96px;resize:vertical}
 .err{color:var(--warn);min-height:1.3em;margin:8px 0}
 .add{position:sticky;bottom:calc(14px + env(safe-area-inset-bottom,0px));width:100%;margin-top:8px;padding:15px;font-size:1.1rem}
 .empty{text-align:center;padding:36px 10px}
+.grupo{font-size:.95rem;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin:18px 0 8px}
+.grupo.late{color:var(--warn)}
+.toggle-feitos{width:100%;margin-top:4px}
 </style>
 </head>
 <body>
@@ -69,7 +72,7 @@ var CASA={"williamcdc.santos@gmail.com":"Will","beatrizs143@gmail.com":"Bea"};
 var fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 var TIPOS={compromisso:"Compromisso",tarefa:"Tarefa",lista:"Lista",aviso:"Aviso"};
 var PERG={compromisso:"Qual é o compromisso?",tarefa:"Qual é a tarefa?",lista:"Nome da lista",aviso:"O que você quer avisar?"};
-var S={pronto:false,user:null,itens:[],tab:"rec",form:null,erro:""},unsub=null;
+var S={pronto:false,user:null,itens:[],tab:"rec",form:null,erro:"",ocultarFeitos:localStorage.getItem("casa-ocultar-feitos")==="1"},unsub=null;
 var app=document.getElementById("app");
 function outro(e){return Object.keys(CASA).filter(function(x){return x!==e})[0]}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
@@ -108,8 +111,19 @@ function render(){
  var h='<div class="top"><div><h1>Olá, '+esc(CASA[eu])+'</h1><div class="muted">Casa de Will e Bea</div></div><button class="small" data-act="sair">Sair</button></div>';
  if(S.erro)h+='<p class="err">'+esc(S.erro)+'</p>';
  h+='<div class="tabs"><button data-act="tab" data-v="rec" class="'+(S.tab==="rec"?"on":"")+'">Para mim'+(pend?" ("+pend+")":"")+'</button><button data-act="tab" data-v="env" class="'+(S.tab==="env"?"on":"")+'">Enviados</button></div>';
- if(!lista.length)h+='<div class="empty muted">'+(S.tab==="rec"?"Nada para você por enquanto.":"Você ainda não enviou nada para "+esc(CASA[ou])+".")+'</div>';
- lista.forEach(function(x){h+=card(x)});
+ var feitos=lista.filter(function(x){return x.feito}).length;
+ var visiveis=S.ocultarFeitos?lista.filter(function(x){return !x.feito}):lista;
+ if(!visiveis.length)h+='<div class="empty muted">'+(S.tab==="rec"?"Nada para você por enquanto.":"Você ainda não enviou nada para "+esc(CASA[ou])+".")+'</div>';
+ var hj=hoje(),am=new Date();am.setDate(am.getDate()+1);
+ var amanha=am.getFullYear()+"-"+String(am.getMonth()+1).padStart(2,"0")+"-"+String(am.getDate()).padStart(2,"0");
+ var grupos=[["Atrasados",function(x){return !x.feito&&x.data&&x.data<hj},"late"],["Hoje",function(x){return !x.feito&&x.data===hj},""],["Amanhã",function(x){return !x.feito&&x.data===amanha},""],["Próximos",function(x){return !x.feito&&x.data&&x.data>amanha},""],["Sem data",function(x){return !x.feito&&!x.data},""],["Concluídos",function(x){return !!x.feito},""]];
+ grupos.forEach(function(g){
+  var doGrupo=visiveis.filter(g[1]);
+  if(!doGrupo.length)return;
+  h+='<div class="grupo'+(g[2]?" "+g[2]:"")+'">'+g[0]+" ("+doGrupo.length+")</div>";
+  doGrupo.forEach(function(x){h+=card(x)});
+ });
+ if(feitos)h+='<button class="small toggle-feitos" data-act="toggle-feitos">'+(S.ocultarFeitos?"Mostrar concluídos ("+feitos+")":"Ocultar concluídos ("+feitos+")")+'</button>';
  h+='<button class="primary add" data-act="novo">Novo para '+esc(CASA[ou])+'</button>';
  app.innerHTML=h;
 }
@@ -160,6 +174,7 @@ app.addEventListener("click",function(e){
  if(a==="entrar")entrar();
  else if(a==="sair")signOut(auth);
  else if(a==="tab"){S.tab=b.dataset.v;render()}
+ else if(a==="toggle-feitos"){S.ocultarFeitos=!S.ocultarFeitos;localStorage.setItem("casa-ocultar-feitos",S.ocultarFeitos?"1":"0");render()}
  else if(a==="novo"){S.form={tipo:"compromisso",titulo:"",itens:"",data:"",hora:"",nota:""};render()}
  else if(a==="editar"){
   x=achar(id);if(!x)return;
