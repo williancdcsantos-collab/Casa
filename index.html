@@ -75,6 +75,21 @@ var PERG={compromisso:"Qual é o compromisso?",tarefa:"Qual é a tarefa?",lista:
 var S={pronto:false,user:null,itens:[],tab:"rec",form:null,erro:"",ocultarFeitos:localStorage.getItem("casa-ocultar-feitos")==="1"},unsub=null;
 var app=document.getElementById("app");
 function outro(e){return Object.keys(CASA).filter(function(x){return x!==e})[0]}
+var REC={"":"Não repete",diaria:"Todo dia",semanal:"Toda semana",mensal:"Todo mês"};
+function proximaData(data,rec){
+ var p=data.split("-"),d=new Date(+p[0],+p[1]-1,+p[2]),hj=new Date();hj.setHours(0,0,0,0);
+ do{
+  if(rec==="diaria")d.setDate(d.getDate()+1);
+  else if(rec==="semanal")d.setDate(d.getDate()+7);
+  else if(rec==="mensal")d.setMonth(d.getMonth()+1);
+  else break;
+ }while(d<=hj);
+ return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+}
+function repetir(x){
+ if(!x.recorrencia||!x.data)return;
+ addDoc(collection(db,"itens"),{tipo:x.tipo,titulo:x.titulo,data:proximaData(x.data,x.recorrencia),hora:x.hora||"",nota:x.nota||"",itens:(x.itens||[]).map(function(i){return{t:i.t,ok:false}}),de:x.de,para:x.para,feito:false,recorrencia:x.recorrencia,criado:serverTimestamp()}).catch(function(){});
+}
 function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
 function hoje(){var d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
 function quando(x){
@@ -102,7 +117,7 @@ function render(){
  if(!S.user)return login();
  if(S.form)return formView();
  var eu=S.user,ou=outro(eu);
- var rec=S.itens.filter(function(x){return x.para===eu}),env=S.itens.filter(function(x){return x.de===eu});
+ var rec=S.itens.filter(function(x){return x.para===eu||x.para==="ambos"}),env=S.itens.filter(function(x){return x.de===eu&&x.para!==eu&&x.para!=="ambos"});
  var pend=rec.filter(function(x){return !x.feito}).length;
  var lista=(S.tab==="rec"?rec:env).slice().sort(function(a,b){
   if(!!a.feito!==!!b.feito)return a.feito?1:-1;
@@ -124,16 +139,17 @@ function render(){
   doGrupo.forEach(function(x){h+=card(x)});
  });
  if(feitos)h+='<button class="small toggle-feitos" data-act="toggle-feitos">'+(S.ocultarFeitos?"Mostrar concluídos ("+feitos+")":"Ocultar concluídos ("+feitos+")")+'</button>';
- h+='<button class="primary add" data-act="novo">Novo para '+esc(CASA[ou])+'</button>';
+ h+='<button class="primary add" data-act="novo">Novo item</button>';
  app.innerHTML=h;
 }
 function card(x){
  var q=quando(x),atras=x.data&&!x.feito&&x.data<hoje();
  var h='<div class="card'+(x.feito?" done":"")+'"><span class="tag">'+TIPOS[x.tipo]+'</span><h3>'+esc(x.titulo)+'</h3>';
- if(q)h+='<div class="when'+(atras?" late":"")+'">'+q+(atras?" (atrasado)":"")+'</div>';
+ if(q)h+='<div class="when'+(atras?" late":"")+'">'+q+(atras?" (atrasado)":"")+(x.recorrencia?" · ↻ "+REC[x.recorrencia].toLowerCase():"")+'</div>';
  if(x.nota)h+='<p class="note">'+esc(x.nota)+'</p>';
  (x.itens||[]).forEach(function(it,j){h+='<label class="chk'+(it.ok?" d":"")+'"><input type="checkbox" data-act="item" data-id="'+x.id+'" data-j="'+j+'"'+(it.ok?" checked":"")+'><span>'+esc(it.t)+'</span></label>'});
- h+='<div class="foot"><span class="muted">'+(S.tab==="rec"?"De "+esc(CASA[x.de]):"Para "+esc(CASA[x.para])+(x.feito?" · feito":" · pendente"))+'</span>';
+ var quem=x.para==="ambos"?"Pros dois":x.para===x.de?"Pra mim":S.tab==="rec"?"De "+esc(CASA[x.de]):"Para "+esc(CASA[x.para]);
+ h+='<div class="foot"><span class="muted">'+quem+(x.feito?" · feito":" · pendente")+'</span>';
  if(S.tab==="rec")h+='<button class="small" data-act="feito" data-id="'+x.id+'">'+(x.feito?"Desfazer":"Marcar como feito")+'</button>';
  if(x.de===S.user){
   h+='<button class="small" data-act="editar" data-id="'+x.id+'">Editar</button>';
@@ -153,17 +169,22 @@ function entrar(){
 }
 function formView(){
  var F=S.form,ou=outro(S.user),t=F.tipo,ed=!!F.editId;
- var h='<div class="top"><h2>'+(ed?"Editar "+TIPOS[t].toLowerCase():"Novo para "+esc(CASA[ou]))+'</h2><button class="small" data-act="cancela">Cancelar</button></div>';
+ var h='<div class="top"><h2>'+(ed?"Editar "+TIPOS[t].toLowerCase():"Novo item")+'</h2><button class="small" data-act="cancela">Cancelar</button></div>';
  if(!ed){
   h+='<div class="chips">';
   Object.keys(TIPOS).forEach(function(k){h+='<button data-act="tipo" data-v="'+k+'" class="'+(k===t?"on":"")+'">'+TIPOS[k]+'</button>'});
   h+='</div>';
  }
+ h+='<label class="f">Para quem?</label><div class="chips">';
+ [["outro","Para "+esc(CASA[ou])],["eu","Pra mim"],["ambos","Pros dois"]].forEach(function(o){h+='<button data-act="para" data-v="'+o[0]+'" class="'+(F.para===o[0]?"on":"")+'">'+o[1]+'</button>'});
+ h+='</div>';
  h+='<label class="f" for="fi-titulo">'+PERG[t]+'</label><input type="text" id="fi-titulo" value="'+esc(F.titulo)+'" autocomplete="off">';
  if(t==="lista")h+='<label class="f" for="fi-itens">Itens (um por linha)</label><textarea id="fi-itens">'+esc(F.itens)+'</textarea>';
  h+='<div class="two"><div><label class="f" for="fi-data">Data'+(t==="compromisso"||t==="aviso"?"":" (opcional)")+'</label><input type="date" id="fi-data" value="'+esc(F.data)+'"></div>';
  if(t==="compromisso"||t==="tarefa")h+='<div><label class="f" for="fi-hora">Hora (opcional)</label><input type="time" id="fi-hora" value="'+esc(F.hora)+'"></div>';
- h+='</div><label class="f" for="fi-nota">Observação (opcional)</label><textarea id="fi-nota">'+esc(F.nota)+'</textarea><p class="err" id="e"></p><button class="primary add" data-act="envia">'+(ed?"Salvar alterações":"Enviar para "+esc(CASA[ou]))+'</button>';
+ h+='</div><label class="f">Repetir</label><div class="chips">';
+ Object.keys(REC).forEach(function(k){h+='<button data-act="rec" data-v="'+k+'" class="'+(F.recorrencia===k?"on":"")+'">'+REC[k]+'</button>'});
+ h+='</div><label class="f" for="fi-nota">Observação (opcional)</label><textarea id="fi-nota">'+esc(F.nota)+'</textarea><p class="err" id="e"></p><button class="primary add" data-act="envia">'+(ed?"Salvar alterações":F.para==="eu"?"Salvar pra mim":F.para==="ambos"?"Salvar pros dois":"Enviar para "+esc(CASA[ou]))+'</button>';
  app.innerHTML=h;
 }
 function lerForm(){["titulo","itens","data","hora","nota"].forEach(function(k){var el=document.getElementById("fi-"+k);if(el)S.form[k]=el.value.trim()})}
@@ -175,18 +196,21 @@ app.addEventListener("click",function(e){
  else if(a==="sair")signOut(auth);
  else if(a==="tab"){S.tab=b.dataset.v;render()}
  else if(a==="toggle-feitos"){S.ocultarFeitos=!S.ocultarFeitos;localStorage.setItem("casa-ocultar-feitos",S.ocultarFeitos?"1":"0");render()}
- else if(a==="novo"){S.form={tipo:"compromisso",titulo:"",itens:"",data:"",hora:"",nota:""};render()}
+ else if(a==="novo"){S.form={tipo:"compromisso",para:"outro",recorrencia:"",titulo:"",itens:"",data:"",hora:"",nota:""};render()}
  else if(a==="editar"){
   x=achar(id);if(!x)return;
-  S.form={editId:id,tipo:x.tipo,titulo:x.titulo||"",itens:(x.itens||[]).map(function(i){return i.t}).join("\n"),data:x.data||"",hora:x.hora||"",nota:x.nota||""};
+  S.form={editId:id,tipo:x.tipo,para:x.para==="ambos"?"ambos":x.para===x.de?"eu":"outro",recorrencia:x.recorrencia||"",titulo:x.titulo||"",itens:(x.itens||[]).map(function(i){return i.t}).join("\n"),data:x.data||"",hora:x.hora||"",nota:x.nota||""};
   render();
  }
  else if(a==="cancela"){S.form=null;render()}
  else if(a==="tipo"){lerForm();S.form.tipo=b.dataset.v;render()}
+ else if(a==="para"){lerForm();S.form.para=b.dataset.v;render()}
+ else if(a==="rec"){lerForm();S.form.recorrencia=b.dataset.v;render()}
  else if(a==="envia"){
   lerForm();var F=S.form,er=document.getElementById("e");
   if(!F.titulo){er.textContent="Escreva o título.";return}
   if((F.tipo==="compromisso"||F.tipo==="aviso")&&!F.data){er.textContent="Escolha a data.";return}
+  if(F.recorrencia&&!F.data){er.textContent="Para repetir, escolha a data da primeira vez.";return}
   var itens=F.tipo==="lista"?F.itens.split("\n").map(function(s){return s.trim()}).filter(Boolean).map(function(t){return{t:t,ok:false}}):[];
   if(F.tipo==="lista"&&!itens.length){er.textContent="Adicione pelo menos um item.";return}
   b.disabled=true;
@@ -194,18 +218,18 @@ app.addEventListener("click",function(e){
    var orig=achar(F.editId),antigos={};
    if(orig)(orig.itens||[]).forEach(function(i){antigos[i.t]=i.ok});
    itens=itens.map(function(i){return{t:i.t,ok:!!antigos[i.t]}});
-   var upd={titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,editado:Date.now()};
+   var upd={titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,para:F.para==="ambos"?"ambos":F.para==="eu"?S.user:outro(S.user),recorrencia:F.recorrencia,editado:Date.now()};
    if(F.tipo==="lista")upd.feito=itens.every(function(i){return i.ok});
    updateDoc(doc(db,"itens",F.editId),upd)
     .then(function(){S.form=null;render()})
     .catch(function(){b.disabled=false;er.textContent="Não foi possível salvar. Tente de novo."});
   }else{
-   addDoc(collection(db,"itens"),{tipo:F.tipo,titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,de:S.user,para:outro(S.user),feito:false,criado:serverTimestamp()})
-    .then(function(){S.form=null;S.tab="env";render()})
+   addDoc(collection(db,"itens"),{tipo:F.tipo,titulo:F.titulo,data:F.data,hora:F.hora,nota:F.nota,itens:itens,de:S.user,para:F.para==="ambos"?"ambos":F.para==="eu"?S.user:outro(S.user),feito:false,recorrencia:F.recorrencia,criado:serverTimestamp()})
+    .then(function(){S.form=null;S.tab=F.para==="outro"?"env":"rec";render()})
     .catch(function(){b.disabled=false;er.textContent="Não foi possível enviar. Tente de novo."});
   }
  }
- else if(a==="feito"){x=achar(id);if(x)updateDoc(doc(db,"itens",id),{feito:!x.feito})}
+ else if(a==="feito"){x=achar(id);if(x){if(!x.feito)repetir(x);updateDoc(doc(db,"itens",id),{feito:!x.feito})}}
  else if(a==="del"){if(confirm("Excluir este item?"))deleteDoc(doc(db,"itens",id))}
 });
 app.addEventListener("change",function(e){
@@ -213,7 +237,9 @@ app.addEventListener("change",function(e){
  var x=achar(c.dataset.id);if(!x)return;
  var itens=x.itens.map(function(i){return{t:i.t,ok:i.ok}});
  itens[+c.dataset.j].ok=c.checked;
- updateDoc(doc(db,"itens",x.id),{itens:itens,feito:itens.every(function(i){return i.ok})});
+ var completo=itens.every(function(i){return i.ok});
+ if(completo&&!x.feito)repetir(x);
+ updateDoc(doc(db,"itens",x.id),{itens:itens,feito:completo});
 });
 </script>
 </body>

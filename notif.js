@@ -10,7 +10,9 @@ function start(app){
  function topicDe(e){return getDoc(doc(db,"usuarios",e)).then(function(s){return s.exists()?s.data().topic:null})}
  function enviar(t,title,msg){return fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic:t,title:title,message:msg,click:location.origin+location.pathname})})}
  function avisar(d,verbo){
-  topicDe(d.para).then(function(t){
+  if(d.para===d.de)return;
+  var destino=d.para==="ambos"?Object.keys(CASA).filter(function(x){return x!==d.de})[0]:d.para;
+  topicDe(destino).then(function(t){
    if(!t)return;
    var q="";if(d.data){var p=d.data.split("-");q=p[2]+"/"+p[1]+(d.hora?" às "+d.hora:"")}
    return enviar(t,CASA[d.de]+" "+verbo+": "+TIPOS[d.tipo],d.titulo+(q?"\n"+q:""));
