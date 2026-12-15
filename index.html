@@ -72,7 +72,7 @@ var CASA={"williamcdc.santos@gmail.com":"Will","beatrizs143@gmail.com":"Bea"};
 var fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
 var TIPOS={compromisso:"Compromisso",tarefa:"Tarefa",lista:"Lista",aviso:"Aviso"};
 var PERG={compromisso:"Qual é o compromisso?",tarefa:"Qual é a tarefa?",lista:"Nome da lista",aviso:"O que você quer avisar?"};
-var S={pronto:false,user:null,itens:[],tab:"rec",form:null,erro:"",ocultarFeitos:localStorage.getItem("casa-ocultar-feitos")==="1"},unsub=null;
+var S={pronto:false,user:null,itens:[],tab:"rec",form:null,erro:"",ocultarFeitos:localStorage.getItem("casa-ocultar-feitos")==="1",busca:"",filtroTipo:""},unsub=null;
 var app=document.getElementById("app");
 function outro(e){return Object.keys(CASA).filter(function(x){return x!==e})[0]}
 var REC={"":"Não repete",diaria:"Todo dia",semanal:"Toda semana",mensal:"Todo mês"};
@@ -126,9 +126,31 @@ function render(){
  var h='<div class="top"><div><h1>Olá, '+esc(CASA[eu])+'</h1><div class="muted">Casa de Will e Bea</div></div><button class="small" data-act="sair">Sair</button></div>';
  if(S.erro)h+='<p class="err">'+esc(S.erro)+'</p>';
  h+='<div class="tabs"><button data-act="tab" data-v="rec" class="'+(S.tab==="rec"?"on":"")+'">Para mim'+(pend?" ("+pend+")":"")+'</button><button data-act="tab" data-v="env" class="'+(S.tab==="env"?"on":"")+'">Enviados</button></div>';
+ h+='<input type="text" id="busca" placeholder="Buscar…" value="'+esc(S.busca)+'" autocomplete="off" style="margin-bottom:10px">';
+ h+='<div class="chips" style="margin-bottom:6px"><button data-act="filtro" data-v="" class="'+(S.filtroTipo===""?"on":"")+'">Todos</button>';
+ Object.keys(TIPOS).forEach(function(k){h+='<button data-act="filtro" data-v="'+k+'" class="'+(S.filtroTipo===k?"on":"")+'">'+TIPOS[k]+'</button>'});
+ h+='</div><div id="lista">'+listaHTML(lista,ou)+'</div>';
+ h+='<button class="primary add" data-act="novo">Novo item</button>';
+ app.innerHTML=h;
+ var bi=document.getElementById("busca");
+ bi.addEventListener("input",function(){S.busca=bi.value;document.getElementById("lista").innerHTML=listaHTML(listaAtual(),outro(S.user))});
+}
+function listaAtual(){
+ var eu=S.user;
+ var rec=S.itens.filter(function(x){return x.para===eu||x.para==="ambos"}),env=S.itens.filter(function(x){return x.de===eu&&x.para!==eu&&x.para!=="ambos"});
+ return (S.tab==="rec"?rec:env).slice().sort(function(a,b){
+  if(!!a.feito!==!!b.feito)return a.feito?1:-1;
+  return (a.data||"9999").localeCompare(b.data||"9999")||(a.hora||"").localeCompare(b.hora||"");
+ });
+}
+function listaHTML(lista,ou){
+ var h="";
+ var q=S.busca.trim().toLowerCase();
+ if(q)lista=lista.filter(function(x){return (x.titulo+" "+(x.nota||"")+" "+(x.itens||[]).map(function(i){return i.t}).join(" ")).toLowerCase().indexOf(q)>=0});
+ if(S.filtroTipo)lista=lista.filter(function(x){return x.tipo===S.filtroTipo});
  var feitos=lista.filter(function(x){return x.feito}).length;
  var visiveis=S.ocultarFeitos?lista.filter(function(x){return !x.feito}):lista;
- if(!visiveis.length)h+='<div class="empty muted">'+(S.tab==="rec"?"Nada para você por enquanto.":"Você ainda não enviou nada para "+esc(CASA[ou])+".")+'</div>';
+ if(!visiveis.length)h+='<div class="empty muted">'+(S.busca||S.filtroTipo?"Nada encontrado com esse filtro.":S.tab==="rec"?"Nada para você por enquanto.":"Você ainda não enviou nada para "+esc(CASA[ou])+".")+'</div>';
  var hj=hoje(),am=new Date();am.setDate(am.getDate()+1);
  var amanha=am.getFullYear()+"-"+String(am.getMonth()+1).padStart(2,"0")+"-"+String(am.getDate()).padStart(2,"0");
  var grupos=[["Atrasados",function(x){return !x.feito&&x.data&&x.data<hj},"late"],["Hoje",function(x){return !x.feito&&x.data===hj},""],["Amanhã",function(x){return !x.feito&&x.data===amanha},""],["Próximos",function(x){return !x.feito&&x.data&&x.data>amanha},""],["Sem data",function(x){return !x.feito&&!x.data},""],["Concluídos",function(x){return !!x.feito},""]];
@@ -139,8 +161,9 @@ function render(){
   doGrupo.forEach(function(x){h+=card(x)});
  });
  if(feitos)h+='<button class="small toggle-feitos" data-act="toggle-feitos">'+(S.ocultarFeitos?"Mostrar concluídos ("+feitos+")":"Ocultar concluídos ("+feitos+")")+'</button>';
- h+='<button class="primary add" data-act="novo">Novo item</button>';
- app.innerHTML=h;
+ var meusFeitos=S.itens.filter(function(x){return x.feito&&x.de===S.user}).length;
+ if(meusFeitos)h+='<button class="small toggle-feitos" data-act="limpar-feitos">Limpar meus concluídos ('+meusFeitos+')</button>';
+ return h;
 }
 function card(x){
  var q=quando(x),atras=x.data&&!x.feito&&x.data<hoje();
@@ -196,6 +219,11 @@ app.addEventListener("click",function(e){
  else if(a==="sair")signOut(auth);
  else if(a==="tab"){S.tab=b.dataset.v;render()}
  else if(a==="toggle-feitos"){S.ocultarFeitos=!S.ocultarFeitos;localStorage.setItem("casa-ocultar-feitos",S.ocultarFeitos?"1":"0");render()}
+ else if(a==="filtro"){S.filtroTipo=b.dataset.v;render()}
+ else if(a==="limpar-feitos"){
+  var alvo=S.itens.filter(function(x){return x.feito&&x.de===S.user});
+  if(alvo.length&&confirm("Apagar "+alvo.length+" item(ns) concluído(s) criado(s) por você? Não tem como desfazer."))alvo.forEach(function(x){deleteDoc(doc(db,"itens",x.id))});
+ }
  else if(a==="novo"){S.form={tipo:"compromisso",para:"outro",recorrencia:"",titulo:"",itens:"",data:"",hora:"",nota:""};render()}
  else if(a==="editar"){
   x=achar(id);if(!x)return;
