@@ -178,6 +178,8 @@ function card(x){
  var quem=x.para==="ambos"?"Pros dois":x.para===x.de?"Pra mim":S.tab==="rec"?"De "+esc(CASA[x.de]):"Para "+esc(CASA[x.para]);
  h+='<div class="foot"><span class="muted">'+quem+(x.feito?" · feito":" · pendente")+'</span>';
  if(S.tab==="rec")h+='<button class="small" data-act="feito" data-id="'+x.id+'">'+(x.feito?"Desfazer":"Marcar como feito")+'</button>';
+ var ticados=(x.itens||[]).filter(function(i){return i.ok}).length;
+ if(x.tipo==="lista"&&!x.feito&&ticados&&ticados<(x.itens||[]).length)h+='<button class="small" data-act="tirar-ticados" data-id="'+x.id+'">Tirar os ticados ('+ticados+')</button>';
  if(x.de===S.user){
   h+='<button class="small" data-act="editar" data-id="'+x.id+'">Editar</button>';
   h+='<button class="small" data-act="del" data-id="'+x.id+'">Excluir</button>';
@@ -262,6 +264,7 @@ app.addEventListener("click",function(e){
   }
  }
  else if(a==="feito"){x=achar(id);if(x){if(!x.feito)repetir(x);updateDoc(doc(db,"itens",id),{feito:!x.feito})}}
+ else if(a==="tirar-ticados"){x=achar(id);if(x)updateDoc(doc(db,"itens",id),{itens:(x.itens||[]).filter(function(i){return !i.ok}),feito:false})}
  else if(a==="del"){if(confirm("Excluir este item?"))deleteDoc(doc(db,"itens",id))}
 });
 app.addEventListener("change",function(e){
