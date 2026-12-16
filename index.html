@@ -58,7 +58,7 @@ textarea{min-height:96px;resize:vertical}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,collection,addDoc,updateDoc,deleteDoc,doc,onSnapshot,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,addDoc,updateDoc,deleteDoc,doc,onSnapshot,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 var firebaseConfig={
   apiKey:"AIzaSyBdtEhF81Supt_dgT87V7VCKuCa-gKv8NM",
@@ -69,7 +69,8 @@ var firebaseConfig={
   appId:"1:1045120414080:web:cc33ba7ec910481f045165"
 };
 var CASA={"williamcdc.santos@gmail.com":"Will","beatrizs143@gmail.com":"Bea"};
-var fb=initializeApp(firebaseConfig),auth=getAuth(fb),db=getFirestore(fb);
+var fb=initializeApp(firebaseConfig),auth=getAuth(fb),db;
+try{db=initializeFirestore(fb,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){db=getFirestore(fb)}
 var TIPOS={compromisso:"Compromisso",tarefa:"Tarefa",lista:"Lista",aviso:"Aviso"};
 var PERG={compromisso:"Qual é o compromisso?",tarefa:"Qual é a tarefa?",lista:"Nome da lista",aviso:"O que você quer avisar?"};
 var S={pronto:false,user:null,itens:[],tab:"rec",form:null,erro:"",ocultarFeitos:localStorage.getItem("casa-ocultar-feitos")==="1",busca:"",filtroTipo:""},unsub=null;
@@ -98,6 +99,8 @@ function quando(x){
  return x.hora?t+" às "+x.hora:t;
 }
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){})}
+window.addEventListener("online",function(){if(!S.form)render()});
+window.addEventListener("offline",function(){if(!S.form)render()});
 
 onAuthStateChanged(auth,function(u){
  if(unsub){unsub();unsub=null}
@@ -125,6 +128,7 @@ function render(){
  });
  var h='<div class="top"><div><h1>Olá, '+esc(CASA[eu])+'</h1><div class="muted">Casa de Will e Bea</div></div><button class="small" data-act="sair">Sair</button></div>';
  if(S.erro)h+='<p class="err">'+esc(S.erro)+'</p>';
+ if(!navigator.onLine)h+='<p class="muted">Sem internet — mostrando a última atualização.</p>';
  h+='<div class="tabs"><button data-act="tab" data-v="rec" class="'+(S.tab==="rec"?"on":"")+'">Para mim'+(pend?" ("+pend+")":"")+'</button><button data-act="tab" data-v="env" class="'+(S.tab==="env"?"on":"")+'">Enviados</button></div>';
  h+='<input type="text" id="busca" placeholder="Buscar…" value="'+esc(S.busca)+'" autocomplete="off" style="margin-bottom:10px">';
  h+='<div class="chips" style="margin-bottom:6px"><button data-act="filtro" data-v="" class="'+(S.filtroTipo===""?"on":"")+'">Todos</button>';
