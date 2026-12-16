@@ -1,6 +1,6 @@
 import {getApps,getApp} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {getFirestore,collection,doc,getDoc,setDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import {getFirestore,collection,doc,getDoc,setDoc,updateDoc,onSnapshot} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 var CASA={"williamcdc.santos@gmail.com":"Will","beatrizs143@gmail.com":"Bea"};
 var TIPOS={compromisso:"Compromisso",tarefa:"Tarefa",lista:"Lista",aviso:"Aviso"};
@@ -8,7 +8,26 @@ function boot(){if(!getApps().length){setTimeout(boot,100);return}start(getApp()
 function start(app){
  var auth=getAuth(app),db=getFirestore(app),me=null,unsub=null,sent={},eds={};
  function topicDe(e){return getDoc(doc(db,"usuarios",e)).then(function(s){return s.exists()?s.data().topic:null})}
- function enviar(t,title,msg){return fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify({topic:t,title:title,message:msg,click:location.origin+location.pathname})})}
+ function enviar(t,title,msg,quando){
+  var corpo={topic:t,title:title,message:msg,click:location.origin+location.pathname};
+  if(quando)corpo.delay=Math.floor(quando/1000);
+  return fetch("https://ntfy.sh/",{method:"POST",body:JSON.stringify(corpo)});
+ }
+ function agendarLembrete(id,d){
+  if(d.feito||!d.data||d.de!==me)return;
+  var p=d.data.split("-"),h=d.hora?d.hora.split(":"):["9","0"];
+  var alvo=new Date(+p[0],+p[1]-1,+p[2],+h[0],+h[1]).getTime();
+  if(d.hora)alvo-=3600000;
+  var agora=Date.now(),chave=d.data+" "+(d.hora||"09:00");
+  if(alvo<agora+15000||alvo>agora+3*86400000-60000||d.lembreteChave===chave)return;
+  var destinos=d.para==="ambos"?Object.keys(CASA):[d.para];
+  destinos.forEach(function(e){
+   topicDe(e).then(function(t){
+    if(t)return enviar(t,"Lembrete: "+TIPOS[d.tipo],d.titulo+(d.hora?"\nHoje às "+d.hora:""),alvo);
+   }).catch(function(){});
+  });
+  updateDoc(doc(db,"itens",id),{lembreteChave:chave}).catch(function(){});
+ }
  function avisar(d,verbo){
   if(d.para===d.de)return;
   var destino=d.para==="ambos"?Object.keys(CASA).filter(function(x){return x!==d.de})[0]:d.para;
@@ -24,6 +43,7 @@ function start(app){
   me=em&&CASA[em]?em:null;
   if(!me)return;
   unsub=onSnapshot(collection(db,"itens"),function(snap){
+   snap.docs.forEach(function(docSnap){agendarLembrete(docSnap.id,docSnap.data())});
    snap.docChanges().forEach(function(ch){
     var d=ch.doc.data(),id=ch.doc.id,pend=ch.doc.metadata.hasPendingWrites;
     if(ch.type==="added"){
